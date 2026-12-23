@@ -1,12 +1,14 @@
 #pragma once
 
 #include <SDL3/SDL.h>
-#include <SDL3_image/SDL_image.h>
 #include <SDL3_ttf/SDL_ttf.h>
+#if defined(__APPLE__) && !__has_include(<AL/al.h>)
+#include <OpenAL/al.h>
+#include <OpenAL/alc.h>
+#else
 #include <AL/al.h>
 #include <AL/alc.h>
-#include <SDL3/SDL_opengl.h>
-#include <SDL3/SDL_opengl_glext.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -25,8 +27,7 @@
 struct Point { float x = 0, y = 0; };
 struct Size { float width = 0, height = 0; };
 struct Rect { Point origin; Size size; };
-static inline Rect rectMake(float x, float y, float w, float h) { return {{x, y}, {w, h}}; }
-static inline Size sizeMake(float w, float h) { return {w, h}; }
+static inline Rect CGRectMake(float x, float y, float w, float h) { return {{x, y}, {w, h}}; }
 
 struct Canvas {
   uint8_t *px = nullptr;
@@ -208,21 +209,25 @@ static inline const char *fontFile(const char *name) {
 }
 static inline std::string fontPath(const char *name) {
   name = fontFile(name);
-  static std::unordered_map<std::string, std::string> cache;
+  static thread_local std::unordered_map<std::string, std::string> cache;
   auto it = cache.find(name); if (it != cache.end()) return it->second;
   std::vector<std::string> roots;
   if (const char *d = getenv("GRIDLOCK_FONT_DIR")) roots.push_back(d);
-  roots.insert(roots.end(), {"/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu", "/usr/share/fonts/liberation",
+  if (const char *win = getenv("WINDIR")) roots.push_back(std::string(win) + "/Fonts");
+  roots.insert(roots.end(), {"/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu", "/usr/share/fonts/liberation", "/usr/share/fonts/truetype/liberation2",
                              "/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental"});
   if (const char *h = getenv("HOME")) roots.push_back(std::string(h) + "/Library/Fonts");
   for (auto &r : roots) {
     std::filesystem::path p = std::filesystem::path(r) / name;
     std::error_code ec; if (std::filesystem::is_regular_file(p, ec)) return cache[name] = p.string();
   }
-  // A final bounded scan covers distributions that keep fonts in other folders.
-  for (auto &r : roots) {
-    std::error_code ec; std::filesystem::recursive_directory_iterator i(r, std::filesystem::directory_options::skip_permission_denied, ec), end;
-    for (; !ec && i != end; i.increment(ec)) if (i->is_regular_file(ec) && i->path().filename() == name) return cache[name] = i->path().string();
+  // Fall back to fonts bundled with Windows, macOS and common Linux desktops.
+  for (const char *fallback : {"DejaVuSans-Bold.ttf", "arialbd.ttf", "Arial Bold.ttf", "LiberationSans-Bold.ttf"}) {
+    for (const auto &root : roots) {
+      std::filesystem::path path = std::filesystem::path(root) / fallback;
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(path, ec)) return cache[name] = path.string();
+    }
   }
   return cache[name] = "";
 }
@@ -254,7 +259,7 @@ static inline std::vector<uint8_t> fontGlyph(FontFace *f, uint32_t ch, int &w, i
   const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(rgba->format); int asc = TTF_GetFontAscent(f->font), sy0 = asc - maxy;
   out.resize((size_t)w * h);
   for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-    int sx = minx + x, sy = sy0 + y; uint8_t a = 0;
+    int sx = std::max(0, minx) + x, sy = sy0 + y; uint8_t a = 0;
     if (sx >= 0 && sy >= 0 && sx < rgba->w && sy < rgba->h) {
       Uint32 v; memcpy(&v, (uint8_t *)rgba->pixels + (size_t)sy * rgba->pitch + sx * 4, 4);
       a = surfaceAlpha(fmt, v);
@@ -276,32 +281,80 @@ static inline std::vector<uint8_t> fontTextMask(FontFace *f, const char *text, i
   SDL_DestroySurface(rgba); return out;
 }
 
-// Drawing entry points used by the existing signage code.
-static inline void cvSetRGBFillColor(Canvas *g, vec3 c, float a) { g->color(c, a); }
-static inline void cvSetRGBStrokeColor(Canvas *g, vec3 c, float a) { g->color(c, a); }
-static inline void cvSetRGBFillColor(Canvas *g, float r, float green, float b, float a) { g->color({r, green, b}, a); }
-static inline void cvSetRGBStrokeColor(Canvas *g, float r, float green, float b, float a) { g->color({r, green, b}, a); }
-static inline void cvSetGrayFillColor(Canvas *g, float v, float a) { g->gray(v, a); }
-static inline void cvFillRect(Canvas *g, Rect r) { g->rect(r); }
-static inline void cvClearRect(Canvas *g, Rect r) { g->rect(r, true); }
-static inline void cvStrokeRect(Canvas *g, Rect r) { float x = r.origin.x, y = r.origin.y, w = r.size.width, h = r.size.height, l = g->s.lw; g->line({x, y}, {x + w, y}, l); g->line({x + w, y}, {x + w, y + h}, l); g->line({x + w, y + h}, {x, y + h}, l); g->line({x, y + h}, {x, y}, l); }
-static inline void cvFillEllipse(Canvas *g, Rect r) { g->ellipse(r.origin.x + r.size.width * .5f, r.origin.y + r.size.height * .5f, r.size.width * .5f, r.size.height * .5f); }
-static inline void cvStrokeEllipse(Canvas *g, Rect r) { g->ellipse(r.origin.x + r.size.width * .5f, r.origin.y + r.size.height * .5f, r.size.width * .5f, r.size.height * .5f, true, g->s.lw); }
-static inline void cvSave(Canvas *g) { g->save(); }
-static inline void cvRestore(Canvas *g) { g->restore(); }
-static inline void cvTranslate(Canvas *g, float x, float y) { g->translate(x, y); }
-static inline void cvScale(Canvas *g, float x, float y) { g->scale(x, y); }
-static inline void cvRotate(Canvas *g, float a) { g->rotate(a); }
-static inline void cvClipRect(Canvas *g, Rect r) { g->clipRect(r); }
-static inline void cvSetLineWidth(Canvas *g, float w) { g->lineWidth(w); }
-static inline void cvSetBlendMode(Canvas *g, int mode) { g->blendClear(mode == 3); }  // kCGBlendModeClear is 3 in the old call sites
-static inline void cvMoveTo(Canvas *g, float x, float y) { g->path.clear(); g->path.push_back({x, y}); g->closed = false; }
-static inline void cvAddLine(Canvas *g, float x, float y) { g->path.push_back({x, y}); }
-static inline void cvAddQuad(Canvas *g, float x1, float y1, float x2, float y2) {
+// Match the drawing interface shared by the native backends.
+using CGContextRef = Canvas *;
+using CGColorSpaceRef = int;
+using CGPoint = Point;
+using CGRect = Rect;
+using CGSize = Size;
+enum { kCGBlendModeClear, kCGLineCapRound, kCGImageAlphaNone, kCGImageAlphaPremultipliedLast };
+static inline int CGColorSpaceCreateDeviceRGB() { return 4; }
+static inline int CGColorSpaceCreateDeviceGray() { return 1; }
+static inline void CGColorSpaceRelease(int) {}
+static inline CGContextRef CGBitmapContextCreate(uint8_t *px, int w, int h, int, int stride, int channels, int) {
+  return new Canvas(px, w, h, channels, stride);
+}
+static inline void CGContextRelease(Canvas *g) { delete g; }
+static inline void CGContextSetLineCap(Canvas *, int) {}  // Canvas::line always has round ends.
+static inline void CGContextSetRGBFillColor(Canvas *g, vec3 c, float a) { g->color(c, a); }
+static inline void CGContextSetRGBStrokeColor(Canvas *g, vec3 c, float a) { g->color(c, a); }
+static inline void CGContextSetRGBFillColor(Canvas *g, float r, float green, float b, float a) { g->color({r, green, b}, a); }
+static inline void CGContextSetRGBStrokeColor(Canvas *g, float r, float green, float b, float a) { g->color({r, green, b}, a); }
+static inline void CGContextSetGrayFillColor(Canvas *g, float v, float a) { g->gray(v, a); }
+static inline void CGContextFillRect(Canvas *g, Rect r) { g->rect(r); }
+static inline void CGContextClearRect(Canvas *g, Rect r) { g->rect(r, true); }
+static inline void CGContextStrokeRect(Canvas *g, Rect r) { float x = r.origin.x, y = r.origin.y, w = r.size.width, h = r.size.height, l = g->s.lw; g->line({x, y}, {x + w, y}, l); g->line({x + w, y}, {x + w, y + h}, l); g->line({x + w, y + h}, {x, y + h}, l); g->line({x, y + h}, {x, y}, l); }
+static inline void CGContextFillEllipseInRect(Canvas *g, Rect r) { g->ellipse(r.origin.x + r.size.width * .5f, r.origin.y + r.size.height * .5f, r.size.width * .5f, r.size.height * .5f); }
+static inline void CGContextStrokeEllipseInRect(Canvas *g, Rect r) { g->ellipse(r.origin.x + r.size.width * .5f, r.origin.y + r.size.height * .5f, r.size.width * .5f, r.size.height * .5f, true, g->s.lw); }
+static inline void CGContextSaveGState(Canvas *g) { g->save(); }
+static inline void CGContextRestoreGState(Canvas *g) { g->restore(); }
+static inline void CGContextTranslateCTM(Canvas *g, float x, float y) { g->translate(x, y); }
+static inline void CGContextScaleCTM(Canvas *g, float x, float y) { g->scale(x, y); }
+static inline void CGContextRotateCTM(Canvas *g, float a) { g->rotate(a); }
+static inline void CGContextClipToRect(Canvas *g, Rect r) { g->clipRect(r); }
+static inline void CGContextSetLineWidth(Canvas *g, float w) { g->lineWidth(w); }
+static inline void CGContextSetBlendMode(Canvas *g, int mode) { g->blendClear(mode == kCGBlendModeClear); }
+static inline void CGContextMoveToPoint(Canvas *g, float x, float y) { g->path.clear(); g->path.push_back({x, y}); g->closed = false; }
+static inline void CGContextAddLineToPoint(Canvas *g, float x, float y) { g->path.push_back({x, y}); }
+static inline void CGContextAddQuadCurveToPoint(Canvas *g, float x1, float y1, float x2, float y2) {
   if (g->path.empty()) return;
   Point a = g->path.back(); int n = 16;
   for (int i = 1; i <= n; i++) { float t = (float)i / n, u = 1 - t; g->path.push_back({u * u * a.x + 2 * u * t * x1 + t * t * x2, u * u * a.y + 2 * u * t * y1 + t * t * y2}); }
 }
-static inline void cvClosePath(Canvas *g) { g->closed = true; }
-static inline void cvFillPath(Canvas *g) { g->polygon(g->path); g->path.clear(); }
-static inline void cvStrokePath(Canvas *g) { g->stroke(g->path, g->s.lw, g->closed); g->path.clear(); }
+static inline void CGContextClosePath(Canvas *g) { g->closed = true; }
+static inline void CGContextFillPath(Canvas *g) { g->polygon(g->path); g->path.clear(); }
+static inline void CGContextStrokePath(Canvas *g) { g->stroke(g->path, g->s.lw, g->closed); g->path.clear(); }
+
+// Ink draws in parallel. Rasterize on the font's owning thread and let jobs
+// capture the finished mask so workers never share an SDL_ttf font.
+using UniChar = uint16_t;
+using CTFontRef = FontFace *;
+using CFStringRef = const char *;
+enum { kCFStringEncodingUTF8, kCTFontOrientationHorizontal };
+struct CGGlyph {
+  int w, h, x, y, advance;
+  std::vector<uint8_t> mask;
+};
+static inline CFStringRef CFStringCreateWithCString(const void *, const char *s, int) { return s; }
+static inline void CFRelease(CFStringRef) {}
+static inline void CFRelease(CTFontRef f) { fontClose(f); }
+static inline CTFontRef CTFontCreateWithName(CFStringRef name, float size, const void *) { return fontOpen(name, size); }
+static inline float CTFontGetCapHeight(CTFontRef f) { return fontCapHeight(f); }
+static inline void CTFontGetGlyphsForCharacters(CTFontRef f, const UniChar *chars, CGGlyph *glyph, int count) {
+  for (int i = 0; i < count; i++) {
+    auto &g = glyph[i];
+    g.mask = fontGlyph(f, chars[i], g.w, g.h, g.x, g.y, g.advance);
+  }
+}
+static inline void CTFontGetBoundingRectsForGlyphs(CTFontRef, int, const CGGlyph *g, CGRect *bounds, int count) {
+  for (int i = 0; i < count; i++) bounds[i] = CGRectMake(g[i].x, g[i].y, g[i].w, g[i].h);
+}
+static inline void CTFontGetAdvancesForGlyphs(CTFontRef, int, const CGGlyph *g, CGSize *sizes, int count) {
+  for (int i = 0; i < count; i++) sizes[i] = {(float)g[i].advance, 0};
+}
+static inline void CTFontDrawGlyphs(CTFontRef, const CGGlyph *glyph, const CGPoint *at, int count, Canvas *canvas) {
+  for (int i = 0; i < count; i++) {
+    const auto &g = glyph[i];
+    canvas->mask(g.mask.data(), g.w, g.h, at[i].x + g.x, at[i].y + g.y, 0xffffff);
+  }
+}
