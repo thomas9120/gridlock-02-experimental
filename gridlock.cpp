@@ -5,6 +5,10 @@
 //  Jersey. Steal any car, ride motorcycles and BMX bikes, skate the old block,
 //  wreck soft-body cars, run from the police, or work through twelve jobs.
 //
+//  SDL3 build (all desktop platforms): see README.md for dependencies.
+//    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+//    cmake --build build
+//
 //  Build & run (macOS, nothing to install beyond Apple's compiler):
 //
 //    clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -framework Cocoa -framework OpenGL -framework CoreText -framework CoreGraphics -framework AudioToolbox
@@ -49,18 +53,22 @@
 
 #if defined(__APPLE__)
 #define GL_SILENCE_DEPRECATION
+#ifndef GRIDLOCK_SDL3
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
 #include <OpenGL/OpenGL.h>
+#endif
 #include <OpenGL/gl3.h>
 #include <OpenGL/gl3ext.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#ifndef GRIDLOCK_SDL3
 #include <mach/mach_time.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
+#endif
 #include <pwd.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -69,6 +77,7 @@
 #define GL_GLEXT_PROTOTYPES
 #include <GL/gl.h>
 #include <GL/glext.h>
+#ifndef GRIDLOCK_SDL3
 #define Font X11Font
 #define Window X11Window
 #define Cursor X11Cursor
@@ -89,6 +98,7 @@
 #undef Cursor
 #include <alsa/asoundlib.h>
 #include <cairo/cairo.h>
+#endif
 #include <fcntl.h>
 #include <pwd.h>
 #include <sys/mman.h>
@@ -232,6 +242,7 @@
 PLAT_GL(X)
 #undef X
 
+#ifndef GRIDLOCK_SDL3
 // ---- Core Graphics / Core Text, as much of them as the game uses ---------------
 typedef double CGFloat;
 struct CGPoint {
@@ -327,6 +338,12 @@ void CGContextSetTextMatrix(CGContextRef, CGAffineTransform);
 void CGContextSetTextPosition(CGContextRef, CGFloat, CGFloat);
 void CGContextSetTextDrawingMode(CGContextRef, CGTextDrawingMode);
 
+#endif
+#else
+#error "Gridlock requires macOS, Linux or Windows."
+#endif
+
+#if defined(_WIN32) || defined(GRIDLOCK_SDL3)
 // ---- the machine ---------------------------------------------------------------
 namespace plat {
 
@@ -355,11 +372,13 @@ void show();
 void hide();
 void pump();
 void swap();
+#ifndef GRIDLOCK_SDL3
 bool hdrOpen(int w, int h);
 GLuint hdrBegin(int w, int h);
 bool hdrPresent();
 void hdrClose();
 float hdrPeakNits();
+#endif
 void size(int &w, int &h);
 float dots();  // pixels per point of the screen the window is on
 double hertz();
@@ -374,6 +393,7 @@ void labels(char *out);  // what is printed on the keys that are A to Z on an Am
 double now();
 void nap(double seconds);
 
+#ifdef _WIN32
 static std::wstring utf16(const char *s);
 static std::string regionalDate(int year, int month, int day, bool &h24);
 void logTo(const char *file);  // stderr of a program without a console
@@ -381,13 +401,14 @@ const char *home();            // folder for saved games, with forward slashes, 
 bool replaceFile(const char *from, const char *to);
 void *pages(size_t bytes);  // zeroed memory straight from the system
 void dropPages(void *);
+#endif
 
+#ifndef GRIDLOCK_SDL3
 typedef void (*Render)(void *self, float *L, float *R, int n);
 void *soundStart(Render fn, void *self, int rate);  // null when there is no way to make sound at all
 void soundStop(void *);
+#endif
 }  // namespace plat
-#else
-#error "Gridlock requires macOS, Linux or Windows."
 #endif
 
 #include <algorithm>
@@ -423,7 +444,7 @@ void soundStop(void *);
 #include <memory>
 #include <vector>
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(GRIDLOCK_SDL3)
 // ---- The parts of Core Graphics and Core Text used to paint signs and lettering, on Cairo ----
 struct CGPoint { double x = 0, y = 0; };
 struct CGSize { double width = 0, height = 0; };
@@ -858,6 +879,10 @@ static inline vec3 yawDir(float y) { return {cosf(y), 0, sinf(y)}; }  // heading
 static inline vec3 flat(vec3 a) { return {a.x, 0, a.z}; }
 static inline vec3 projPlane(vec3 v, vec3 n) { return v - n * dot(v, n); }
 static inline vec3 rgb(unsigned h) { return {((h >> 16) & 255) / 255.f, ((h >> 8) & 255) / 255.f, (h & 255) / 255.f}; }
+
+#ifdef GRIDLOCK_SDL3
+#include "sdl_platform.h"
+#endif
 
 static inline quat qmul(quat a, quat b) {
   return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
@@ -4918,6 +4943,36 @@ struct Paint {  // thin drawing helper around a CGContext, y up, pixels
   // Centred text, shrunk to fit maxW. align: -1 left, 0 centre, 1 right. outline > 0 draws a stroke behind the fill.
   void text(const char *s, const char *font, float size, float x, float y, unsigned c, float maxW = 1e9f, int align = 0, unsigned oc = 0, float outline = 0,
             float rot = 0) {
+#ifdef GRIDLOCK_SDL3
+    FontFace *f = fontOpen(font, size);
+    if (!f || !*s) { fontClose(f); return; }
+    int tw = 0, th = 0;
+    TTF_GetStringSize(f->font, s, strlen(s), &tw, &th);
+    if (tw > maxW && tw > 0) {
+      size *= maxW / tw;
+      TTF_SetFontSize(f->font, size);
+      TTF_GetStringSize(f->font, s, strlen(s), &tw, &th);
+    }
+    float cap = fontCapHeight(f), left = align < 0 ? x : align > 0 ? x - tw : x - tw * .5f;
+    auto draw = [&](FontFace *face, unsigned color) {
+      int mw = 0, mh = 0, asc = 0, desc = 0;
+      auto mask = fontTextMask(face, s, mw, mh, asc, desc);
+      if (mask.empty()) return;
+      g->save(); g->translate(x, y); g->rotate(rot); g->translate(-x, -y);
+      g->mask(mask.data(), mw, mh, left, y - cap * .5f + desc, color);
+      g->restore();
+    };
+    if (outline > 0) {
+      FontFace *o = fontOpen(font, size);
+      if (o) {
+        TTF_SetFontOutline(o->font, (int)ceilf(outline));
+        draw(o, oc);
+        fontClose(o);
+      }
+    }
+    draw(f, c);
+    fontClose(f);
+#else
     CFStringRef fs = CFStringCreateWithCString(nullptr, font, kCFStringEncodingUTF8), str = CFStringCreateWithCString(nullptr, s, kCFStringEncodingUTF8);
     for (int pass = 0; pass < 2; pass++) {
       CTFontRef f = CTFontCreateWithName(fs, size, nullptr);
@@ -4956,6 +5011,7 @@ struct Paint {  // thin drawing helper around a CGContext, y up, pixels
     }
     CFRelease(fs);
     CFRelease(str);
+#endif
   }
 };
 
@@ -5015,13 +5071,13 @@ struct Atlas {  // pages of a texture array. A UV's page is the whole part of it
     for (size_t k = 0; k < page.size(); k++) {
       uint8_t *px = page[k];
       CGContextRelease(ctx[k]);  // finish drawing into our buffer before reading it
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(GRIDLOCK_SDL3)
       constexpr GLenum order = GL_RGBA;
 #else
       constexpr GLenum order = GL_BGRA;  // native byte order of GDI+ and little-endian Cairo ARGB32
 #endif
       for (size_t i = 0; i < BYTES; i += 4) {
-#if defined(__linux__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__linux__) && !defined(GRIDLOCK_SDL3) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
         std::swap(px[i], px[i + 3]);
         std::swap(px[i + 1], px[i + 2]);
 #endif
@@ -53194,7 +53250,14 @@ struct Mixer {
   Radio radio;
   std::atomic<bool> music{true};
   std::atomic<int> station{0};
-#ifdef __APPLE__
+#ifdef GRIDLOCK_SDL3
+  static constexpr int BLOCKS = 4, FRAMES = 1024;
+  ALCdevice *device = nullptr;
+  ALCcontext *unit = nullptr;
+  ALuint source = 0, buffers[BLOCKS] = {};
+  std::atomic<bool> stopping{false};
+  std::thread pumpThread;
+#elif defined(__APPLE__)
   AudioUnit unit = nullptr;
 #elif defined(_WIN32)
   void *unit = nullptr;
@@ -54297,7 +54360,71 @@ struct Audio : Mixer {
     while (!unit && !settled()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     Mixer::render(L, Rr, n);
   }  // offline: waits for the sounds to be made
-#ifdef __APPLE__
+#ifdef GRIDLOCK_SDL3
+  void queue(ALuint b) {
+    float L[FRAMES], R[FRAMES];
+    int16_t pcm[FRAMES * 2];
+    Mixer::render(L, R, FRAMES);
+    for (int i = 0; i < FRAMES; i++) {
+      pcm[i * 2] = (int16_t)std::max(-32768, std::min(32767, (int)lrintf(L[i] * 32767.f)));
+      pcm[i * 2 + 1] = (int16_t)std::max(-32768, std::min(32767, (int)lrintf(R[i] * 32767.f)));
+    }
+    alBufferData(b, AL_FORMAT_STEREO16, pcm, sizeof pcm, (ALsizei)SR);
+    alSourceQueueBuffers(source, 1, &b);
+  }
+  void pump() {
+    for (ALuint b : buffers) queue(b);
+    alSourcePlay(source);
+    while (!stopping) {
+      ALint done = 0;
+      alGetSourcei(source, AL_BUFFERS_PROCESSED, &done);
+      while (done-- > 0) {
+        ALuint b = 0;
+        alSourceUnqueueBuffers(source, 1, &b);
+        queue(b);
+      }
+      ALint state = AL_INITIAL;
+      alGetSourcei(source, AL_SOURCE_STATE, &state);
+      if (state != AL_PLAYING) alSourcePlay(source);
+      std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    }
+  }
+  void start() {
+    prepare();
+    radio.start((double)(time(nullptr) % 90000));
+    stopping = false;
+    device = alcOpenDevice(nullptr);
+    if (!device) return;
+    unit = alcCreateContext(device, nullptr);
+    if (!unit || !alcMakeContextCurrent(unit)) {
+      if (unit) alcDestroyContext(unit);
+      unit = nullptr; alcCloseDevice(device); device = nullptr; return;
+    }
+    alGenSources(1, &source);
+    alGenBuffers(BLOCKS, buffers);
+    if (!source || alGetError() != AL_NO_ERROR) {
+      if (source) alDeleteSources(1, &source);
+      alDeleteBuffers(BLOCKS, buffers); source = 0;
+      alcMakeContextCurrent(nullptr); alcDestroyContext(unit); unit = nullptr;
+      alcCloseDevice(device); device = nullptr; return;
+    }
+    pumpThread = std::thread([this] { pump(); });
+  }
+  void stop() {
+    stopping = true;
+    if (pumpThread.joinable()) pumpThread.join();
+    if (device && unit) {
+      alcMakeContextCurrent(unit);
+      if (source) { alSourceStop(source); alDeleteSources(1, &source); source = 0; }
+      alDeleteBuffers(BLOCKS, buffers);
+      alcMakeContextCurrent(nullptr); alcDestroyContext(unit); unit = nullptr;
+      alcCloseDevice(device); device = nullptr;
+    }
+    job = SX_N + 3;
+    join();
+    radio.stop();
+  }
+#elif defined(__APPLE__)
   static OSStatus cb(void *self, AudioUnitRenderActionFlags *, const AudioTimeStamp *, UInt32, UInt32 n, AudioBufferList *io) {
     if (io->mNumberBuffers < 2) {
       for (UInt32 i = 0; i < io->mNumberBuffers; i++) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
@@ -96099,8 +96226,41 @@ static Game game;
 
 // ---- what the window needs besides Cocoa, kept apart so that it can be tried without one ----
 // Everything that can be held down: key codes 0-127, then shift, control and the two mouse buttons.
-enum { SRC_SHIFT = 128, SRC_RSHIFT, SRC_CTRL, SRC_RCTRL, SRC_LEFT, SRC_RIGHT, SRC_N };
+enum {
+  SRC_SHIFT = 128, SRC_RSHIFT, SRC_CTRL, SRC_RCTRL, SRC_LEFT, SRC_RIGHT,
+#ifdef GRIDLOCK_SDL3
+  SRC_PAD, SRC_PAD_AXIS = SRC_PAD + SDL_GAMEPAD_BUTTON_COUNT,
+  SRC_N = SRC_PAD_AXIS + 4
+#else
+  SRC_N
+#endif
+};
 static int mapKey(int code) {
+#ifdef GRIDLOCK_SDL3
+  switch (code) {
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_DPAD_UP: return K_UP;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_DPAD_DOWN: return K_DOWN;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_DPAD_LEFT: return K_LEFT;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return K_RIGHT;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_SOUTH: return K_OLLIE;
+    case SDL_GAMEPAD_BUTTON_EAST + SRC_PAD: return K_BOARD;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_WEST: return K_FIRE;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_NORTH: return K_ACT;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return K_MANUAL;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return K_AIM;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_BACK: return K_PAUSE;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_START: return K_OK;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_LEFT_STICK: return K_RESET;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_RIGHT_STICK: return K_CAM;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_MISC1: return K_REPLAY;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return K_MUSIC;
+    case SRC_PAD + SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return K_HELP;
+    case SRC_PAD_AXIS: return K_LEFT;
+    case SRC_PAD_AXIS + 1: return K_RIGHT;
+    case SRC_PAD_AXIS + 2: return K_UP;
+    case SRC_PAD_AXIS + 3: return K_DOWN;
+  }
+#endif
   static const std::pair<int, int> k[] = {
       {99, K_PERF},
       {13, K_UP},         {126, K_UP},        {1, K_DOWN},       {125, K_DOWN}, {0, K_LEFT},   {123, K_LEFT}, {2, K_RIGHT},  {124, K_RIGHT},
@@ -96173,7 +96333,7 @@ struct Pacer {
   bool loose = false;
   void screen(double h) {
     if (!(h >= 24 && h <= 500)) h = 60;
-#ifndef __APPLE__
+#if !defined(__APPLE__) || defined(GRIDLOCK_SDL3)
     h = std::min(60., h);  // target 60 even on 100 or 144 Hz screens
 #endif
     if (fabs(h - hz) < .5) return;
@@ -96222,7 +96382,7 @@ struct Pacer {
       }
     }
   }
-#ifndef __APPLE__
+#if !defined(__APPLE__) || defined(GRIDLOCK_SDL3)
   // Submit the finished image immediately. HDR conversion, GPU interop and
   // a blocking swap all count towards the interval. Only sleep what remains
   // before the next input sample, on an absolute clock to avoid timer drift.
@@ -96263,7 +96423,7 @@ struct Pacer {
 };
 
 #ifndef GAME_TEST
-#if defined(__linux__) && defined(GRIDLOCK_VULKAN_HDR)
+#if defined(__linux__) && defined(GRIDLOCK_VULKAN_HDR) && !defined(GRIDLOCK_SDL3)
 // Open Vulkan at the first HDR probe so PCs without the loader can still start in SDR.
 #define VULKAN_CALLS(X) X(vkAcquireNextImageKHR) X(vkAllocateCommandBuffers) X(vkAllocateMemory) X(vkBeginCommandBuffer) X(vkBindImageMemory) \
   X(vkCmdBlitImage) X(vkCmdPipelineBarrier) X(vkCreateCommandPool) X(vkCreateDevice) X(vkCreateFence) X(vkCreateImage) X(vkCreateInstance) \
@@ -96769,11 +96929,11 @@ struct LinuxHDR {
 };
 #endif
 
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(GRIDLOCK_SDL3)
 // Presentation is an optional last pass. Preserve a complete SDR route through
 // the original window, including on an interop failure halfway through a frame.
 struct DesktopOutput {
-#if defined(_WIN32) || defined(GRIDLOCK_VULKAN_HDR)
+#if !defined(GRIDLOCK_SDL3) && (defined(_WIN32) || defined(GRIDLOCK_VULKAN_HDR))
   DisplayMap map;
   float white = 203, peak = 1000;
   bool probed = false;
@@ -96891,7 +97051,11 @@ struct DesktopOutput {
 };
 #endif
 
-#ifdef __APPLE__
+#ifdef GRIDLOCK_SDL3
+#include "sdl_window.h"
+#endif
+
+#if defined(__APPLE__) && !defined(GRIDLOCK_SDL3)
 // ---- Cocoa, spoken through the Objective-C runtime --------------------------
 template <class Ret, class... A>
 static Ret msg(id o, const char *s, A... a) {
@@ -97338,8 +97502,8 @@ int main() {
   msg<void>(pool, "drain");
   return 0;
 }
-#elif defined(_WIN32)
-// ---- the window on Windows, the counterpart of the Cocoa and X11 windows ----
+#elif defined(_WIN32) || defined(GRIDLOCK_SDL3)
+// ---- desktop loop shared by Win32 and SDL3 ----
 struct Window {
   Held held;
   Pacer pace;
@@ -97385,6 +97549,9 @@ struct Window {
     snd.stop();
     R.stopWalls();
     W.shut();
+#ifdef GRIDLOCK_SDL3
+    plat::closeWindow();
+#endif
   }
   void event(const plat::Event &e) {
     using plat::Do;
@@ -97493,10 +97660,12 @@ struct Window {
   static void onEvent(const plat::Event &e);
   void run() {
     const std::string dir = Saves::folder();
+#ifdef _WIN32
     if (!dir.empty()) {
       _wmkdir(plat::utf16(dir.c_str()).c_str());
       plat::logTo((dir + "/log.txt").c_str());
     }
+#endif
     plat::open("Gridlock '02", onEvent);
     plat::show();
     plat::labels(ink.label);
@@ -98020,6 +98189,7 @@ int main() {
 
 #ifdef _WIN32
 // The window, OpenGL, the keyboard and mouse, sound output, the clock and files, for Windows 10 and later.
+#ifndef GRIDLOCK_SDL3
 #include <initguid.h>
 #include <windows.h>
 #include <windowsx.h>
@@ -98028,12 +98198,16 @@ int main() {
 #include <ksmedia.h>
 #include <mmdeviceapi.h>
 #include <timeapi.h>
+#else
+#include <windows.h>
+#endif
 
 #define X(name, type) type name;
 PLAT_GL(X)
 #undef X
 
 namespace plat {
+#ifndef GRIDLOCK_SDL3
 static HWND win;
 static HDC dc;
 static HGLRC rc;
@@ -98045,6 +98219,7 @@ static bool needsFit = false;    // the window or its monitor may have changed s
 static int refits = 0;           // how often the size may still be corrected
 static ULONGLONG leftFull = 0;   // when full screen was left; 0 once the player takes hold of the frame
 static float absoluteX = -1, absoluteY = -1;
+#endif
 
 static std::wstring utf16(const char *s) {
   std::wstring w((size_t)std::max(1, MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0)), 0);
@@ -98071,6 +98246,7 @@ static std::wstring utf16(const char *s) {
   exit(1);
 }
 
+#ifndef GRIDLOCK_SDL3
 // ---- keys ------------------------------------------------------------------------
 // By their place on the keyboard: a PC scan code becomes the key code a Mac has for the same place.
 static int macKey(int scan, bool ext) {
@@ -98455,6 +98631,7 @@ void nap(double s) {
     Sleep((DWORD)(s * 1000));
 }
 
+#endif
 // ---- files -----------------------------------------------------------------------------
 const char *home() {
   static const std::string s = [] {
@@ -98482,6 +98659,9 @@ void *pages(size_t n) {
 }
 void dropPages(void *p) { VirtualFree(p, 0, MEM_RELEASE); }
 
+#ifdef GRIDLOCK_SDL3
+}  // namespace plat
+#else
 // ---- sound -------------------------------------------------------------------------------
 // WASAPI in shared mode. Windows converts to whatever the device runs at. When the device goes away or another becomes the default, it starts over there.
 template <class T>
@@ -99244,4 +99424,5 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph *g, const CGPoint *at, size_t n
   for (size_t i = 0; i < n; i++) CGCanvas::letter(p, f->f->of(g[i]), f->size, at[i].x, at[i].y);
   c->letters(p);
 }
+#endif  // GRIDLOCK_SDL3
 #endif

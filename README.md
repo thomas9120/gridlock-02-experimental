@@ -9,6 +9,22 @@ New York City, fall 2002. Skate through Hell’s Kitchen, take a cab through Mid
 
 This is the game from Bijan Bowen’s Claude Opus 5.6 test. The entire game lives in [`gridlock.cpp`](gridlock.cpp). It generates the streets, vehicles, people, sound effects and music at startup.
 
+## Build with SDL3 on Windows, Linux or macOS
+
+CMake builds the SDL3 version. It uses the same game, controls, graphics settings and save files as the native builds below. It adds gamepad input and uses SDR output. For HDR on supported Windows or Linux systems, use the native instructions.
+
+Install CMake 3.22 or newer, Ninja, Git, a C++17 compiler and OpenGL development files. On Windows, use MinGW-w64 with POSIX threads. CMake looks for SDL3, SDL3_ttf and OpenAL and fetches missing libraries by default.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target gridlock
+./build/gridlock
+```
+
+On Windows, run `./build/gridlock.exe` from the same compiler environment. To use only installed dependencies, add `-DGRIDLOCK_FETCH_FALLBACK=OFF` to the configure command. For the full set of typefaces, install DejaVu fonts or set `GRIDLOCK_FONT_DIR` to the folder containing their TrueType files.
+
+Press **F11** or **Alt+Enter** to toggle full screen. On a gamepad, use the left stick or D-pad to move, the right stick to look, Start to confirm and Back to pause.
+
 ## Run it on macOS
 
 You’ll need Apple’s Command Line Tools. If you don’t have them, run `xcode-select --install` in Terminal first.
