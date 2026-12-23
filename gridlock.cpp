@@ -52149,8 +52149,9 @@ struct Band : Studio {
       K = 38;
       const float beat = S * 4;
       for (int i = 0; i < 4; i++) hit(D_SWISH, i * beat, .25f, i & 1 ? .3f : -.3f, 1, beat);
+      static const int arpA[] = {17, 20, 23, 26}, arpB[] = {15, 19, 22, 26};
       for (int i = 0; i < 4; i++)
-        rhodes(i * .02f, beat * 3.6f, K + (float)(b & 1 ? (int[]){17, 20, 23, 26} : (int[]){15, 19, 22, 26})[i], .28f, -.3f + i * .2f);
+        rhodes(i * .02f, beat * 3.6f, K + (float)((b & 1 ? arpA : arpB)[i]), .28f, -.3f + i * .2f);
       bass(B_UPRIGHT, 0, beat * 3, b & 1 ? 33 : 38, .7f);
     }
     const float d = n * bl;
