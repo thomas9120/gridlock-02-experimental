@@ -90,6 +90,7 @@ Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land 
 | WASD or arrow keys | Move or steer |
 | Mouse | Look around |
 | F | Get in or out of a vehicle |
+| Shift+C | Freeze a scene from the driver's seat for a photo |
 | G | Get on or off the skateboard |
 | Space | Jump, ollie, hop or use the handbrake |
 | Shift | Sprint, manual or wheelie |
@@ -100,8 +101,16 @@ Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land 
 | F3 | Toggle the frame time graph |
 | Esc | Pause |
 
+In photo mode, orbit with the mouse or A and D, zoom with W and S, and raise or lower the aim point with E and Q. **C** steps through five angles. **Space** cycles through 28, 50 and 85 mm lenses. **R** switches depth of field. Hide the guides with **Tab**, use your system's screenshot shortcut, then press **Esc** to continue the drive.
+
 | System | Saved game |
 | --- | --- |
 | macOS | `~/Library/Application Support/GRIDLOCK 02/save.txt` |
 | Linux | `$XDG_DATA_HOME/GRIDLOCK 02/save.txt` if set to an absolute path, otherwise `~/.local/share/GRIDLOCK 02/save.txt` |
 | Windows | `%APPDATA%\GRIDLOCK 02\save.txt` |
+
+## The West 46th meet
+
+From the starting park, head one block south to West 46th Street between 10th and 9th Avenue. Look along the south kerb for a Civic Type R, S2000, NSX, Prelude Type SH and a lowered Prelude with a carbon hood. All five are unlocked. Press **F** to get in, **Shift+C** to take a closer look, or **Z** after a crash to replay it.
+
+Look for the stock cars around the city as well. Half the Honda paint draws are Milano Red. Other vehicles keep their own palettes, including when you respray them.
